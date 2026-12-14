@@ -35,9 +35,13 @@ void Beep_Init(void);
 void Beep_SetVolume(uint8_t percent);
 /* 传 0 恢复默认的 2.7 kHz 音调, 传其它值则重新设定 TIM13 */
 void Beep_SetTone(uint16_t hz);
-void Beep_On(void);
-void Beep_Off(void);
-void Beep_BeepMs(uint32_t ms);
+void    Beep_On(void);
+void    Beep_Off(void);
+void    Beep_BeepMs(uint32_t ms);
+/* 非阻塞短鸣: 启动后由主循环周期调用 Beep_Poll() 到点自动收声 */
+void    Beep_StartMs(uint32_t ms);
+void    Beep_Poll(void);
+uint8_t Beep_Active(void);
 
 #ifdef __cplusplus
 }

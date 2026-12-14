@@ -175,7 +175,7 @@ static void RC522_Reset(void)
 }
 
 static uint8_t RC522_ToCard(uint8_t cmd, const uint8_t *send, uint8_t send_len,
-                            uint8_t *back, uint16_t *back_bits)
+                            uint8_t *back, uint8_t back_max, uint16_t *back_bits)
 {
     uint8_t  status = MI_ERR;
     uint8_t  irq_en = 0u;
@@ -184,6 +184,11 @@ static uint8_t RC522_ToCard(uint8_t cmd, const uint8_t *send, uint8_t send_len,
     uint8_t  last;
     uint16_t i;
     uint32_t guard = 20000u;
+
+    if (back_bits != 0)
+    {
+        *back_bits = 0u;
+    }
 
     if (cmd == PCD_AUTHENT)
     {
@@ -229,37 +234,41 @@ static uint8_t RC522_ToCard(uint8_t cmd, const uint8_t *send, uint8_t send_len,
             {
                 status = MI_NOTAGERR;
             }
-
-            if (cmd == PCD_TRANSCEIVE)
+            else
             {
-                n    = (uint8_t)(RC522_ReadReg(FIFOLevelReg) & 0x7Fu);
-                last = (uint8_t)(RC522_ReadReg(ControlReg) & 0x07u);
+                status = MI_OK;
 
-                if (last != 0u)
+                if (cmd == PCD_TRANSCEIVE)
                 {
-                    *back_bits = (uint16_t)((n - 1u) * 8u + last);
-                }
-                else
-                {
-                    *back_bits = (uint16_t)(n * 8u);
-                }
+                    n    = (uint8_t)(RC522_ReadReg(FIFOLevelReg) & 0x7Fu);
+                    last = (uint8_t)(RC522_ReadReg(ControlReg) & 0x07u);
 
-                if (n == 0u)
-                {
-                    n = 1u;
-                }
-                if (n > RC522_UID_LEN)
-                {
-                    n = RC522_UID_LEN;
-                }
+                    if (back_bits != 0)
+                    {
+                        if ((last != 0u) && (n > 0u))
+                        {
+                            *back_bits = (uint16_t)((n - 1u) * 8u + last);
+                        }
+                        else
+                        {
+                            *back_bits = (uint16_t)(n * 8u);
+                        }
+                    }
 
-                for (i = 0u; i < n; i++)
-                {
-                    back[i] = RC522_ReadReg(FIFODataReg);
+                    if (n > back_max)
+                    {
+                        n = back_max;
+                    }
+
+                    if (back != 0)
+                    {
+                        for (i = 0u; i < n; i++)
+                        {
+                            back[i] = RC522_ReadReg(FIFODataReg);
+                        }
+                    }
                 }
             }
-
-            status = MI_OK;
         }
     }
 
@@ -279,7 +288,7 @@ static uint8_t RC522_Request(uint8_t mode)
     RC522_WriteReg(BitFramingReg, 0x07u);
     tag[0] = mode;
 
-    status = RC522_ToCard(PCD_TRANSCEIVE, tag, 1u, tag, &bits);
+    status = RC522_ToCard(PCD_TRANSCEIVE, tag, 1u, tag, (uint8_t)sizeof(tag), &bits);
     if ((status != MI_OK) || (bits != 0x10u))
     {
         status = MI_ERR;
@@ -300,7 +309,7 @@ static uint8_t RC522_Anticoll(uint8_t *uid)
     buf[0] = PICC_ANTICOLL1;
     buf[1] = 0x20u;
 
-    status = RC522_ToCard(PCD_TRANSCEIVE, buf, 2u, buf, &bits);
+    status = RC522_ToCard(PCD_TRANSCEIVE, buf, 2u, buf, (uint8_t)sizeof(buf), &bits);
 
     if (status == MI_OK)
     {
@@ -364,6 +373,11 @@ uint8_t RC522_Init(void)
 
 uint8_t RC522_ReadCard(uint8_t *uid)
 {
+    if (uid == 0)
+    {
+        return 0u;
+    }
+
     if (RC522_Request(PICC_REQIDL) != MI_OK)
     {
         return 0u;

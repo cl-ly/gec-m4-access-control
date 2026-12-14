@@ -448,6 +448,11 @@
               <FileType>1</FileType>
               <FilePath>../Core/Src/stm32f4xx_hal_msp.c</FilePath>
             </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>Application/Drivers</GroupName>
+          <Files>
             <File>
               <FileName>oled.c</FileName>
               <FileType>1</FileType>
@@ -487,6 +492,31 @@
               <FileName>c4.c</FileName>
               <FileType>1</FileType>
               <FilePath>../Core/Src/c4.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>Application/App</GroupName>
+          <Files>
+            <File>
+              <FileName>flash_store.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Core/Src/flash_store.c</FilePath>
+            </File>
+            <File>
+              <FileName>selfcheck.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Core/Src/selfcheck.c</FilePath>
+            </File>
+            <File>
+              <FileName>app_ui.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Core/Src/app_ui.c</FilePath>
+            </File>
+            <File>
+              <FileName>access_app.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Core/Src/access_app.c</FilePath>
             </File>
           </Files>
         </Group>

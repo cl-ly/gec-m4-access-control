@@ -12,9 +12,9 @@ set -u
 HOST="${DOOR_HOST:?请先设置 DOOR_HOST, 例如 DOOR_HOST=user@your-server}"
 KEY="${DOOR_KEY:-$HOME/.ssh/id_ed25519}"
 SRC=$(cd "$(dirname "$0")/.." && pwd)
-OUT="${DOOR_OUT:-/d/deepseek harness/.caches/tmp/dc-release}"
+OUT="${DOOR_OUT:-${TMPDIR:-/tmp}/dc-release}"
 TARBALL=doorcenter-full.tgz
-OPTS="-o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=12 -i $KEY"
+OPTS="${DOOR_SSH_OPTS:--o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=12} -i $KEY"
 OPEN_TEST=0
 [ "${1:-}" = "--open-test" ] && OPEN_TEST=1
 
@@ -25,7 +25,7 @@ cd "$SRC" || exit 1
 mkdir -p "$OUT"
 chmod +x deploy/install.sh
 rm -f "$OUT/$TARBALL"
-tar czf "$OUT/$TARBALL" doorcenter.py ui deploy selftest.py
+tar czf "$OUT/$TARBALL" doorcenter.py server ui deploy selftest.py
 sha256sum "$OUT/$TARBALL" 2>/dev/null || true
 
 step upload
@@ -50,13 +50,19 @@ REMOTE
 
 if [ "$OPEN_TEST" = "1" ]; then
   step open-test
-  ssh $OPTS "$HOST" 'bash -s' <<'REMOTE'
+  PW_B64=$(printf '%s' "${DOOR_WEB_PASSWORD:-}" | base64 | tr -d '\r\n')
+  ssh $OPTS "$HOST" "PW_B64='$PW_B64' bash -s" <<'REMOTE'
 PORT=$(sudo -n cat /var/lib/doorcenter/http-port 2>/dev/null | tr -dc '0-9'); [ -n "$PORT" ] || PORT=8081
-PW=$(sudo -n cat /var/lib/doorcenter/initial-password.txt 2>/dev/null | tr -d '\r\n')
-[ -n "$PW" ] || { echo NO_PASSWORD_FILE; exit 0; }
-J=/tmp/dc.jar; rm -f "$J"
+if [ -n "$PW_B64" ]; then
+  PW=$(printf '%s' "$PW_B64" | base64 -d)
+else
+  PW=$(sudo -n cat /var/lib/doorcenter/initial-password.txt 2>/dev/null | tr -d '\r\n')
+fi
+[ -n "$PW" ] || { echo NO_PASSWORD; exit 0; }
+J=$(mktemp); trap 'rm -f "$J"' EXIT
+PAYLOAD=$(PW="$PW" python3 -c 'import json,os; print(json.dumps({"password": os.environ["PW"]}))')
 curl -sS -c "$J" -X POST -H 'Content-Type: application/json' \
-  -d "{\"password\":\"$PW\"}" "http://127.0.0.1:$PORT/api/login" >/dev/null || echo LOGIN_FAIL
+  -d "$PAYLOAD" "http://127.0.0.1:$PORT/api/login" >/dev/null || echo LOGIN_FAIL
 curl -sS -b "$J" -X POST "http://127.0.0.1:$PORT/api/open"; echo
 sleep 8
 sudo -n journalctl -u doorcenter --since '-20s' --no-pager 2>/dev/null \

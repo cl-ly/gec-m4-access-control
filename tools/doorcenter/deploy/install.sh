@@ -38,11 +38,14 @@ if ! id "$SVC_USER" >/dev/null 2>&1; then
   useradd --system --home "$APP_DIR" --shell /usr/sbin/nologin "$SVC_USER"
   echo "== 已创建服务账号 $SVC_USER"
 fi
-install -d -m 755 "$APP_DIR" "$APP_DIR/ui"
+install -d -m 755 "$APP_DIR" "$APP_DIR/server" "$APP_DIR/ui"
 install -d -m 750 -o "$SVC_USER" -g "$SVC_USER" "$DATA_DIR"
 
 # ---- 2. 代码 ----
 install -m 644 "$SRC_DIR/doorcenter.py" "$APP_DIR/doorcenter.py"
+for f in "$SRC_DIR"/server/*.py; do
+  [ -f "$f" ] && install -m 644 "$f" "$APP_DIR/server/$(basename "$f")"
+done
 for f in "$SRC_DIR"/ui/*; do
   [ -f "$f" ] && install -m 644 "$f" "$APP_DIR/ui/$(basename "$f")"
 done
@@ -53,7 +56,8 @@ FIRST_RUN=0
 if [ ! -f "$AUTH_FILE" ]; then
   FIRST_RUN=1
   # 密码不再写进数据库, 而是独立凭据文件; 之后升级、重装都不碰它.
-  PW=$(head -c 9 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 12)
+  # 读取 24 字节随机源后再过滤字母数字, 确保始终截取满 12 位高熵密码.
+  PW=$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 12)
   sudo -u "$SVC_USER" "$PY" "$APP_DIR/doorcenter.py" \
       --db "$DATA_DIR/door.db" --auth-file "$AUTH_FILE" \
       --password "$PW" --set-password >/dev/null
@@ -125,9 +129,11 @@ if command -v nginx >/dev/null 2>&1; then
     cp -a /etc/nginx/sites-available/default /etc/nginx/sites-available/default.bak-doorcenter
     echo "== 已备份原 nginx 站点配置"
   fi
+  TMP_NGINX=$(mktemp)
   sed "s#127.0.0.1:8081#127.0.0.1:$HTTP_PORT#g" \
-      "$DEPLOY_DIR/nginx-doorcenter.conf" > /tmp/dc-nginx.conf
-  install -m 644 /tmp/dc-nginx.conf /etc/nginx/sites-available/default
+      "$DEPLOY_DIR/nginx-doorcenter.conf" > "$TMP_NGINX"
+  install -m 644 "$TMP_NGINX" /etc/nginx/sites-available/default
+  rm -f "$TMP_NGINX"
   if nginx -t 2>/dev/null; then
     systemctl reload nginx
     echo "== nginx 已加载 /door/ 反代"

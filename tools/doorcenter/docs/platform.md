@@ -74,7 +74,7 @@
 
 ```sh
 export DOOR_WEB_PASSWORD='后台密码'
-python3 deploy/shots.py --browser-ws ws://127.0.0.1:9333/devtools/browser/<uuid> \
+python3 scripts/shots.py --browser-ws ws://127.0.0.1:9333/devtools/browser/<uuid> \
     --base http://<服务器IP> --outdir docs/shots
 ```
 

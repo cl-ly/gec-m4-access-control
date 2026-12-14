@@ -5,7 +5,7 @@ from ctypes import wintypes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "chars.txt")
-PROJ = r"D:\YUE QIAN tech\AccessControl"
+PROJ = os.path.dirname(HERE)
 OUT_C = os.path.join(PROJ, "Core", "Src", "oledfont.c")
 OUT_H = os.path.join(PROJ, "Core", "Inc", "oledfont.h")
 

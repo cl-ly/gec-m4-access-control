@@ -41,7 +41,7 @@
 
 ## 远端开门与门禁中控
 
-远程开门后台控制终端网站：http://8.163.140.225/door/，电脑手机均可连接
+远程开门后台控制终端入口：`http://<服务器IP>/door/`（由 nginx 反向代理，电脑与手机浏览器均可访问）。
 固件只做执行器：ESP8266 与服务器保持一条 TCP 长连接，上行 `PING`、`CARD,<UID>,OK|DENY`、`PWD,OK|DENY|LOCK`，收到下行 `OPEN` 后开锁并回 `OK`。服务器端软件位于 [`tools/doorcenter/`](tools/doorcenter/)，提供网页后台，手机浏览器可直接远程开门并查看全部记录；协议与早期 v4 脚本逐字节兼容，**固件无需改动**。
 
 | 能力 | 说明 |
@@ -94,14 +94,28 @@ sh deploy/release.sh --open-test
 
 细节见 [`tools/doorcenter/README.md`](tools/doorcenter/README.md) 与 [`tools/doorcenter/docs/platform.md`](tools/doorcenter/docs/platform.md)。
 
-## 目录
+## 目录与架构
 
 ```text
 AccessControl/
-  Core/                 应用代码和外设驱动
-  Drivers/              STM32F4 HAL 和 CMSIS
-  MDK-ARM/              Keil MDK 工程
-  tools/                OLED 字库相关工具
+  Core/
+    Inc/ & Src/
+      main.c              薄入口: CubeMX 外设初始化 + AccessApp_Init / AccessApp_Loop
+      access_app.*        应用编排层: 密码鉴权 / 改密 / 刷卡 / 接近功耗门控 / 事件分发
+      app_ui.*            视图渲染层: 只读状态快照驱动 OLED 4 页与故障页、增量刷新
+      selfcheck.*         硬件自检层: HC-SR04 / RC522 在位监测、故障位掩码与轮转
+      flash_store.*       存储服务层: 统一 Flash 扇区擦写校验 (密码扇区 6 / 门卡扇区 5)
+      oled.*, keypad.*, rc522.*, boardkey.*, hc_sr04.*, beep.*, c4.*  外设驱动与彩蛋
+  Drivers/                STM32F4 HAL 和 CMSIS
+  MDK-ARM/                Keil MDK 工程 (按 Core / Drivers / App 分组)
+  tools/                  OLED 字库生成工具
+tools/doorcenter/
+  doorcenter.py           门禁中控 CLI 入口 (纯标准库)
+  server/                 模块化服务端核心 (config / storage / auth / gateway / web)
+  ui/                     Web 控制台静态页面
+  deploy/                 服务器部署产物 (install.sh / release.sh / systemd / nginx)
+  scripts/                本机文档截图辅助脚本
+  selftest.py             全链路自动化回归测试
 ```
 
 ## 硬件接线
@@ -182,7 +196,8 @@ J-Link 返回的校验结果以 `O.K.` 为准。烧录后建议进入距离页�
 
 | 内容 | 地址/区域 | 说明 |
 |---|---|---|
-| 门卡 UID | `0x08020000`，扇区 5 | 首卡自动配卡 |
+| 固件代码 | `0x08000000`，扇区 0–1 | STM32F407ZET6 前两扇区共 32 KB |
+| 门卡 UID | `0x08020000`，扇区 5 | 首卡自动配卡；V2 双字存储完整 4 字节 UID + 1 字节 BCC（向后兼容 V1） |
 | 密码 | `0x08040000`，扇区 6 | 默认密码为 `1234` |
 | 键盘线对表 | `0x0807C000`，扇区 7 尾部 | 当前固件使用内置实测表 |
 

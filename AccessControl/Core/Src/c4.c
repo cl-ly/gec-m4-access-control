@@ -19,6 +19,10 @@
 #define C4_ST_IDLE 0u
 #define C4_ST_RUN  1u
 #define C4_ST_SONG 2u
+#define C4_ST_DONE 3u
+
+/* 旋律结束后保持显示 DEFUSED 的时长, 避免同拍被空闲页清掉 */
+#define C4_DONE_MS 1200u
 
 typedef struct
 {
@@ -209,6 +213,17 @@ uint8_t C4_Poll(void)
 
     now = HAL_GetTick();
 
+    if (s_state == C4_ST_DONE)
+    {
+        if (C4_REACHED(now, s_next_step) == 0u)
+        {
+            return 0u;
+        }
+
+        s_state = C4_ST_IDLE;
+        return 1u;
+    }
+
     if (s_state == C4_ST_SONG)
     {
         /* 旋律: 每个音符按自己的时值推进 */
@@ -223,10 +238,11 @@ uint8_t C4_Poll(void)
         {
             Beep_Off();
             Beep_SetTone(0u);      /* 恢复默认的 2.7 kHz 提示音 */
-            OLED_ClearArea(0u, 2u, 127u, 8u);
+            OLED_ClearArea(0u, 2u, 127u, 7u);
             OLED_ShowString(32u, 4u, "DEFUSED");
-            s_state = C4_ST_IDLE;
-            return 1u;
+            s_state     = C4_ST_DONE;
+            s_next_step = now + C4_DONE_MS;
+            return 0u;
         }
 
         C4_NoteOn(s_song[s_idx].hz);

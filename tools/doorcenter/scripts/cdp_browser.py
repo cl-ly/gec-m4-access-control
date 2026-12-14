@@ -28,7 +28,7 @@ import sys
 import time
 
 EDGE_DATA = os.path.join(
-    os.environ.get("LOCALAPPDATA", r"C:\Users\CHY\AppData\Local"),
+    os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local"),
     "Microsoft", "Edge", "User Data")
 
 
