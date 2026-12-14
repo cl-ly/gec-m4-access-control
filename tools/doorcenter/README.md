@@ -1,54 +1,58 @@
-# 门禁中控 doorcenter
+# 门禁中控服务端（doorcenter）
 
-门禁工程的服务器端：一个纯标准库 Python 进程，同时承担板子网关、Web 后台与记录落库。
-固件侧不改一行、不重烧。
+智能门禁系统的服务器端程序：单个轻量化 Python 进程（**仅依赖 Python 标准库，无需安装第三方包**），同时提供门禁板接入网关、Web 管理后台与 SQLite 数据存储。与既有板端通信协议完全兼容，服务端部署与升级无需改动固件代码，也无需重新烧录开发板。
 
-## 它做什么
+## 服务组成
 
-| 端口 | 职责 |
+| 组件 / 端口 | 职责说明 |
 |---|---|
-| 8080 | 板子（ESP8266）TCP 长连接网关。与旧 v4 服务端逐字节兼容：`PING`→`PONG`、`CARD,<UID>,OK|DENY`、`PWD,OK|DENY|LOCK`、下行 `OPEN`→板子回 `OK` |
-| 8081（仅本机） | HTTP 后台 API 与静态页面，由 nginx 用 `/door/` 反代到公网 |
-| SQLite | 所有事件带 Asia/Shanghai 时间戳，含开锁耗时与来源 IP |
+| `8080`（TCP 网关） | 承接门禁板（ESP8266）的 TCP 长连接，兼容原有逐行通信协议：`PING` → `PONG`、`CARD,<UID>,OK|DENY`、`PWD,OK|DENY|LOCK`、下发 `OPEN` → 板端回传 `OK` |
+| `8081`（仅本机监听） | 提供 Web 后台静态页面与 HTTP 接口，由 nginx 反向代理到 `/door/` 路径对外访问 |
+| SQLite 数据库 | 持久化保存所有门禁事件与门卡记录，统一使用北京时间（`Asia/Shanghai`），附带开锁耗时与来源 IP |
 
-## 文件
+## 目录结构
 
-```
-doorcenter.py               CLI 兼容入口（保持 systemd 与命令行参数向后兼容）
-server/                     纯标准库核心模块包
-  config.py                 常量、时区与统一日志
-  storage.py                SQLite 存储层（单次聚合统计）
-  auth.py                   PBKDF2 凭据、会话回收与登录防爆破限流
-  gateway.py                线程安全板子连接表、TCP 网关、协议校验与远程 OPEN 门控
-  web.py                    HTTP API、反代真实 IP 解析、Origin 防护与静态服务
-ui/index.html|app.css|app.js   手机可用的后台界面
-selftest.py                 本机全链路自测（假板子 + HTTP API + 安全回归用例）
-deploy/install.sh           幂等安装/升级脚本
-deploy/release.sh           本机打包/上传/升级脚本
-deploy/doorcenter.service   systemd 单元
-deploy/nginx-doorcenter.conf   nginx 反代站点
-scripts/cdp_browser.py      本机开发辅助：浏览器级 DevTools 客户端
-scripts/shots.py            本机开发辅助：后台截图脚本
+```text
+doorcenter.py                  命令行启动入口（保持 systemd 服务与参数完全向后兼容）
+server/                        服务端核心代码包（纯 Python 标准库）
+  config.py                    全局常量、时区设置与统一日志格式
+  storage.py                   SQLite 数据存储层（单次聚合查询当日统计）
+  auth.py                      登录密码校验、会话过期清理与防暴力破解限流
+  gateway.py                   线程安全设备连接池、TCP 协议解析与远程开门权限校验
+  web.py                       HTTP 接口、反向代理真实 IP 识别、跨站请求拦截与静态资源服务
+ui/index.html|app.css|app.js   同时适配电脑与手机的 Web 管理界面
+selftest.py                    本地全流程自动化测试（模拟门禁板 + Web 接口 + 安全用例）
+deploy/install.sh              服务器安装与升级脚本（支持重复安全执行）
+deploy/release.sh              本地一键打包、上传与远程升级脚本
+deploy/doorcenter.service      systemd 系统服务配置
+deploy/nginx-doorcenter.conf   nginx 反向代理站点配置
+scripts/cdp_browser.py         开发辅助：浏览器调试协议（CDP）客户端
+scripts/shots.py               开发辅助：自动截取后台界面文档配图
 ```
 
 ## 部署与升级
 
 ```sh
-# 在服务器上（包已解开）
+# 在服务器上解压安装包后直接安装或升级
 sudo sh deploy/install.sh
 
-# 或在本机一键发布（打包 + 上传 + 安装 + 自检，--open-test 追加一次真实开门）
-sh deploy/release.sh --open-test
+# 或在本地一键发布（自动打包、上传、安装并自检；附带 --open-test 会追加一次真实远程开门测试）
+DOOR_HOST=<用户名>@<服务器IP> sh deploy/release.sh --open-test
 ```
 
-脚本幂等：建服务账号与目录、装 systemd 开机自启、配置 nginx `/door/` 反代（校验失败自动回滚）、清掉抢 8080 的旧 `/tmp/door.py`。重复执行只更新代码并重启服务。
+`install.sh` 支持重复安全执行（幂等部署）：自动创建专用运行账号与目录、注册 `systemd` 开机自启、配置 nginx `/door/` 反向代理（配置检查失败自动回滚）、清理占用 8080 端口的旧版进程；再次运行时仅更新程序代码并平滑重启服务，不影响现有数据与密码。
 
-数据都在 `/var/lib/doorcenter/`：`door.db`（事件与门卡）、`doorcenter-auth.json`（后台密码摘要）、`initial-password.txt`（首次部署生成的初始密码）、`http-port`（实际端口，持久复用）。
+所有运行时数据统一保存在 `/var/lib/doorcenter/`：
+- `door.db`：开门事件与门卡列表数据库；
+- `doorcenter-auth.json`：后台加密密码凭据文件；
+- `initial-password.txt`：首次部署时随机生成的初始密码备份；
+- `http-port`：持久记录的后台实际监听端口。
 
-## 后台密码为什么不在数据库里
+## 为什么后台密码单独存放，不放进数据库？
 
-密码存独立凭据文件 `doorcenter-auth.json`（pbkdf2-hmac-sha256，20 万轮，文件 600 权限），只存摘要与盐。
-于是清库、换库、重装、重启都**不会**把密码打回初始值；只有显式执行：
+后台密码保存在独立凭据文件 `doorcenter-auth.json` 中（文件权限设为 `600`，仅服务进程可读）。文件中**不保存明文密码**，而是先生成随机盐（Salt），再用 `PBKDF2-HMAC-SHA256` 算法迭代 20 万次计算单向加密哈希值存入文件。
+
+这样设计的好处是：即使清空事件日志、重建数据库、重新部署或重启服务，都不会把您修改过的后台密码重置回初始值；只有显式执行以下命令（或在网页设置页改密）才会变更密码：
 
 ```sh
 sudo -u doorcenter python3 /opt/doorcenter/doorcenter.py \
@@ -57,27 +61,27 @@ sudo -u doorcenter python3 /opt/doorcenter/doorcenter.py \
   --password '新密码' --set-password
 ```
 
-## 远程开门怎么保证不丢
+## 远程开门防丢指令机制
 
-双路径投递，均在服务端完成：
+为了避免弱网或板端收发时机冲突导致开锁指令丢失，服务端采用**双重投递机制**（全部在服务端完成，无需改动固件）：
 
-1. 立即向存活连接下发一次 `OPEN\n`；
-2. 同时在「活跃连接」（最近 25 s 内有数据）上记一笔待补发，板子下一次 `PING` 时用 `PONG\nOPEN\n` 同一批字节捎带。
+1. **立即下发**：收到开门请求后，立刻向当前活跃连接发送一次 `OPEN\n`；
+2. **心跳附带补发**：同时给最近 25 秒内有通信的连接标记一条待补发指令，当门禁板下次上报 `PING` 心跳时，服务端在回复 `PONG\n` 时一并附带下发 `OPEN\n`。
 
-原因：固件 `Esp_LinkSend` 在等 `SEND OK` 的窗口内会吞掉串口环形缓冲字节，服务端若撞上板子发 `PING` 的那一刻，单路径的 `OPEN` 就会被丢弃。收到板子 `OK` 后立即清掉待补发，避免开两次门。
+之所以增加心跳附带补发，是因为固件在发送心跳并等待 ESP8266 返回 `SEND OK` 的短暂窗口内，可能会清空串口接收缓冲区里的下行数据；而在板端刚发完 `PING` 等待 `PONG` 时正处于纯接收状态，投递最可靠。只要任一路径生效、服务端收到板端回传的 `OK`，就会立即清除待补发标记，防止重复开门。
 
-## 自测
+## 自动化测试
 
 ```sh
 python3 selftest.py
 ```
 
-在随机空闲端口起服务、用假板子跑完整协议、按 UI 的方式调用 HTTP API，覆盖远程开门往返、反代 IP 限流隔离、跨站 Origin 拦截、非授权远程 TCP OPEN 拒绝、连接池上限与重启密码持久化。共 40 项断言。
+脚本会在随机空闲端口启动临时服务实例，用模拟门禁板客户端走完完整通信协议并调用全部 Web 接口，重点验证远程开门闭环、反向代理下分 IP 防爆破限流、跨站请求拦截、公网非授权 TCP 开门拒收、连接上限保护与服务重启后密码持久化，共包含 **40 项自动化校验**。
 
-## 排查
+## 运行日志与故障排查
 
 ```sh
 sudo journalctl -u doorcenter -n 50 --no-pager
 ```
 
-服务带 `--board-log`，会把板子每一条上行原样写进日志（`board line <ip> <- 'PING'`），用于确认协议是否真的到达。
+默认启用了 `--board-log` 参数，日志会原样打印门禁板上报的每一行数据（例如 `board line <ip> <- 'PING'`），方便直接确认设备是否已成功连上并正常上报心跳。
