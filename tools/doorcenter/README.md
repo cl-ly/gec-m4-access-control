@@ -14,13 +14,21 @@
 ## 文件
 
 ```
-doorcenter.py            服务端主体（网关 + API + 落库）
+doorcenter.py               CLI 兼容入口（保持 systemd 与命令行参数向后兼容）
+server/                     纯标准库核心模块包
+  config.py                 常量、时区与统一日志
+  storage.py                SQLite 存储层（单次聚合统计）
+  auth.py                   PBKDF2 凭据、会话回收与登录防爆破限流
+  gateway.py                线程安全板子连接表、TCP 网关、协议校验与远程 OPEN 门控
+  web.py                    HTTP API、反代真实 IP 解析、Origin 防护与静态服务
 ui/index.html|app.css|app.js   手机可用的后台界面
-selftest.py              本机全链路自测（假板子冒充 ESP8266 + 走一遍 HTTP API）
-deploy/install.sh        幂等安装/升级脚本
+selftest.py                 本机全链路自测（假板子 + HTTP API + 安全回归用例）
+deploy/install.sh           幂等安装/升级脚本
+deploy/release.sh           本机打包/上传/升级脚本
 deploy/doorcenter.service   systemd 单元
 deploy/nginx-doorcenter.conf   nginx 反代站点
-deploy/cdp_browser.py    浏览器级 DevTools 客户端（headless 下驱动页面的应急通道）
+scripts/cdp_browser.py      本机开发辅助：浏览器级 DevTools 客户端
+scripts/shots.py            本机开发辅助：后台截图脚本
 ```
 
 ## 部署与升级
@@ -64,7 +72,7 @@ sudo -u doorcenter python3 /opt/doorcenter/doorcenter.py \
 python3 selftest.py
 ```
 
-在临时端口起服务、用假板子跑完整协议、按 UI 的方式调用 HTTP API，并校验重启后密码仍为用户自定义值。共 30 项断言。
+在随机空闲端口起服务、用假板子跑完整协议、按 UI 的方式调用 HTTP API，覆盖远程开门往返、反代 IP 限流隔离、跨站 Origin 拦截、非授权远程 TCP OPEN 拒绝、连接池上限与重启密码持久化。共 40 项断言。
 
 ## 排查
 

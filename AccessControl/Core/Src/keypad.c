@@ -10,8 +10,6 @@
  * 源码也能继续用.
  */
 #include "keypad.h"
-#include "stm32f4xx_hal_flash.h"
-#include "stm32f4xx_hal_flash_ex.h"
 
 #define KP_NUM_LINES   8u
 #define KP_NUM_KEYS    16u
@@ -57,9 +55,14 @@ static const char KP_LABEL[KP_NUM_KEYS] =
     '7', '8', '9', 'C', '*', '0', '#', 'D'
 };
 
-static uint8_t g_a[KP_NUM_KEYS];
-static uint8_t g_b[KP_NUM_KEYS];
-static uint8_t g_valid = 0u;
+static uint8_t  g_a[KP_NUM_KEYS];
+static uint8_t  g_b[KP_NUM_KEYS];
+static uint8_t  g_valid      = 0u;
+static uint8_t  s_latched    = 0u;
+static uint8_t  s_cand_valid = 0u;
+static uint8_t  s_cand_a     = 0u;
+static uint8_t  s_cand_b     = 0u;
+static uint32_t s_cand_tick  = 0u;
 
 /*
  * 当前键盘实测线对表：四行线为 0、1、2、4，四列线为 6、5、7、3。
@@ -145,6 +148,11 @@ uint8_t Keypad_RawPair(uint8_t *a, uint8_t *b)
     uint8_t read;
     uint8_t found = 0u;
 
+    if ((a == 0) || (b == 0))
+    {
+        return 0u;
+    }
+
     for (drive = 0u; (drive < KP_NUM_LINES) && (found == 0u); drive++)
     {
         KP_DriveLow(drive);
@@ -211,7 +219,9 @@ static uint8_t KP_LoadPairs(void)
 
         if ((g_a[i] >= KP_NUM_LINES) || (g_b[i] >= KP_NUM_LINES) || (g_a[i] == g_b[i]))
         {
-            Keypad_ResetPairs();
+            s_latched    = 0u;
+    s_cand_valid = 0u;
+    Keypad_ResetPairs();
             return 0u;
         }
     }
@@ -221,14 +231,14 @@ static uint8_t KP_LoadPairs(void)
     return 1u;
 }
 
+/* 非阻塞边沿扫描: 经 KEYPAD_DEBOUNCE_MS 稳定后触发一次事件,
+   并锁存到所有键松开为止, 避免按住按键不放阻塞主循环 */
 char Keypad_Scan(void)
 {
-    uint8_t a  = 0u;
-    uint8_t b  = 0u;
-    uint8_t a2 = 0u;
-    uint8_t b2 = 0u;
-    uint8_t idx;
-    char    key;
+    uint8_t  a = 0u;
+    uint8_t  b = 0u;
+    uint8_t  idx;
+    uint32_t now;
 
     if (g_valid == 0u)
     {
@@ -237,33 +247,41 @@ char Keypad_Scan(void)
 
     if (Keypad_RawPair(&a, &b) == 0u)
     {
+        s_latched    = 0u;
+        s_cand_valid = 0u;
+        return 0;
+    }
+
+    if (s_latched != 0u)
+    {
+        return 0;
+    }
+
+    now = HAL_GetTick();
+    if ((s_cand_valid == 0u) || (s_cand_a != a) || (s_cand_b != b))
+    {
+        s_cand_a     = a;
+        s_cand_b     = b;
+        s_cand_tick  = now;
+        s_cand_valid = 1u;
+        return 0;
+    }
+
+    if ((uint32_t)(now - s_cand_tick) < KEYPAD_DEBOUNCE_MS)
+    {
         return 0;
     }
 
     idx = KP_FindPair(a, b, 0xFFu);
+    s_latched    = 1u;
+    s_cand_valid = 0u;
+
     if (idx >= KP_NUM_KEYS)
     {
         return 0;
     }
-    key = KP_LABEL[idx];
 
-    HAL_Delay(KEYPAD_DEBOUNCE_MS);
-
-    if (Keypad_RawPair(&a2, &b2) == 0u)
-    {
-        return 0;
-    }
-    if ((a2 != a) || (b2 != b))
-    {
-        return 0;
-    }
-
-    while (Keypad_RawPair(&a2, &b2) != 0u)
-    {
-        HAL_Delay(KEYPAD_RELEASE_MS);
-    }
-
-    return key;
+    return KP_LABEL[idx];
 }
 
 void Keypad_Init(void)
@@ -281,6 +299,8 @@ void Keypad_Init(void)
         KP_AsInput(i);
     }
 
+    s_latched    = 0u;
+    s_cand_valid = 0u;
     Keypad_ResetPairs();
 
     /* 早先学到的表优先; 否则装上实测的出厂表, 键盘立刻可响应, 没有校准界面 */

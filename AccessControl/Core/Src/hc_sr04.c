@@ -78,17 +78,15 @@ uint8_t HCSR04_Present(void)
     return (level == GPIO_PIN_RESET) ? 1u : 0u;
 }
 
-/* 一次没拿到有效距离: 连续失败次数加一, 到门限就用电平探测复核模块在不在 */
+/* 一次没拿到有效距离: 连续失败次数加一, 达到门限就归零并做一次上拉电平探测,
+   避免 streak 在 255 饱和后因不能整除门限而停止探测 */
 static void HCSR04_CountMiss(void)
 {
-    if (g_sr04.streak < 0xFFu)
-    {
-        g_sr04.streak++;
-    }
+    g_sr04.streak++;
 
-    if ((g_sr04.streak >= HCSR04_ABSENT_STREAK) &&
-        ((g_sr04.streak % HCSR04_ABSENT_STREAK) == 0u))
+    if (g_sr04.streak >= HCSR04_ABSENT_STREAK)
     {
+        g_sr04.streak = 0u;
         g_sr04.absent = (HCSR04_Present() != 0u) ? 0u : 1u;
     }
 }
@@ -225,6 +223,10 @@ uint8_t HCSR04_MeasureCm(uint16_t *cm)
     width = spent;
     g_sr04.width_us = width;
 
+    /* 回波完整经历了上升沿与下降沿, 说明模块本身在位且响应正常 */
+    g_sr04.streak = 0u;
+    g_sr04.absent = 0u;
+
     /* 约 2 cm 以内脉冲太短, 不算有效读数 */
     if ((width < HCSR04_MIN_WIDTH_US) || (width > HCSR04_WIDTH_US))
     {
@@ -238,11 +240,8 @@ uint8_t HCSR04_MeasureCm(uint16_t *cm)
 
     *cm = (uint16_t)(width / 58u);
 
-    g_sr04.cm     = *cm;
-    g_sr04.valid  = 1u;
-    /* 拿到一次有效回波就证明模块在位, 连续失败计数清零 */
-    g_sr04.streak = 0u;
-    g_sr04.absent = 0u;
+    g_sr04.cm    = *cm;
+    g_sr04.valid = 1u;
 
     return 1u;
 }

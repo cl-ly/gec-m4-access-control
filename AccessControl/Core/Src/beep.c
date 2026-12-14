@@ -6,7 +6,9 @@
 #include "beep.h"
 
 static TIM_HandleTypeDef s_htim13;
-static uint8_t s_beep_ready = 0u;
+static uint8_t  s_beep_ready  = 0u;
+static uint8_t  s_beep_timed  = 0u;
+static uint32_t s_beep_end_ms = 0u;
 
 /* 百分比换算成比较值: 占空比 = CCR / (ARR + 1), 因此这就是音量 */
 static uint32_t Beep_Pulse(uint8_t percent)
@@ -105,13 +107,19 @@ void Beep_SetTone(uint16_t hz)
     {
         psc = 1u;
     }
+    else if (psc > 65536u)
+    {
+        psc = 65536u;
+    }
 
     __HAL_TIM_SET_PRESCALER(&s_htim13, psc - 1u);
 }
 
-/* 起振: 输出 PWM 方波, 无源蜂鸣器必须靠方波才响 */
+/* 起振: 输出 PWM 方波, 无源蜂鸣器必须靠方波才响; 外部接管时取消旧定时 */
 void Beep_On(void)
 {
+    s_beep_timed = 0u;
+
     if (s_beep_ready == 0u)
     {
         return;
@@ -122,6 +130,8 @@ void Beep_On(void)
 
 void Beep_Off(void)
 {
+    s_beep_timed = 0u;
+
     if (s_beep_ready == 0u)
     {
         return;
@@ -130,8 +140,7 @@ void Beep_Off(void)
     (void)HAL_TIM_PWM_Stop(&s_htim13, TIM_CHANNEL_1);
 }
 
-/* 阻塞式短鸣: 内部用 HAL_Delay, 期间不返回主循环.
-   只用于上电提示音和按键提示音; C4 倒计时必须用非阻塞写法, 不能用它. */
+/* 阻塞式短鸣: 内部用 HAL_Delay, 期间不返回主循环, 仅用于上电提示音 */
 void Beep_BeepMs(uint32_t ms)
 {
     if (s_beep_ready == 0u)
@@ -139,7 +148,42 @@ void Beep_BeepMs(uint32_t ms)
         return;
     }
 
+    s_beep_timed = 0u;
     Beep_On();
     HAL_Delay(ms);
     Beep_Off();
+}
+
+/* 非阻塞短鸣: 适用于按键反馈, 避免阻塞键盘扫描与超声波门控 */
+void Beep_StartMs(uint32_t ms)
+{
+    if ((s_beep_ready == 0u) || (ms == 0u))
+    {
+        return;
+    }
+
+    Beep_On();
+    s_beep_end_ms = HAL_GetTick() + ms;
+    s_beep_timed  = 1u;
+}
+
+void Beep_Poll(void)
+{
+    uint32_t now;
+
+    if (s_beep_timed == 0u)
+    {
+        return;
+    }
+
+    now = HAL_GetTick();
+    if (((uint32_t)(now - s_beep_end_ms)) < 0x80000000u)
+    {
+        Beep_Off();
+    }
+}
+
+uint8_t Beep_Active(void)
+{
+    return s_beep_timed;
 }

@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 
-var kind='',timer=null,busy=false;
+var kind='',timer=null,busy=false,lastOnline=0,currentView='overview';
 /* 站点可能挂在子路径下 (例如 nginx 的 /door/), 所有接口一律按当前目录前缀拼相对路径,
    否则 fetch('/api/state') 会打到站点根目录, 拿到 404. */
 var BASE=(function(){
@@ -112,6 +112,7 @@ function renderCards(rows){
 
 function renderState(d){
   var online=d.online||0;
+  lastOnline=online;
   var pill=$('board-pill');
   pill.className='pill '+(online?'pill-ok':'pill-deny');
   pill.textContent=online?('门禁板在线 · '+online):'门禁板离线';
@@ -134,7 +135,7 @@ function renderState(d){
 
   renderStats(d.stats);
   renderBoard(d.board);
-  renderEvents(d.events);
+  if(currentView!=='events'||!kind){renderEvents(d.events);}
   renderCards(d.cards);
 }
 
@@ -163,6 +164,7 @@ function loadEvents(){
 }
 
 function switchView(v){
+  currentView=v;
   ['overview','events','cards','settings'].forEach(function(n){
     $('view-'+n).hidden=(n!==v);
   });
@@ -240,7 +242,8 @@ function bind(){
       note.className='inline-note is-bad';
       note.textContent=e.message;
       toast(e.message,true);
-    }).then(function(){btn.disabled=false;});
+      if(e.status===409){lastOnline=0;}
+    }).then(function(){btn.disabled=!lastOnline;});
   });
 
   $('cards-wrap').addEventListener('click',function(ev){
@@ -248,7 +251,8 @@ function bind(){
     if(!b)return;
     var uid=b.getAttribute('data-uid'),act=b.getAttribute('data-act');
     if(act==='save'){
-      var inp=this.querySelector('input[data-uid="'+uid+'"]');
+      var tr=b.closest('tr');
+      var inp=tr?tr.querySelector('.card-label'):null;
       api('POST','/api/cards/update',{uid:uid,label:inp?inp.value:''}).then(function(){
         toast('备注已保存');refresh();
       }).catch(function(e){toast(e.message,true);});
